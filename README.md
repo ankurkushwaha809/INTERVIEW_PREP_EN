@@ -400,6 +400,122 @@ The repeat should stage **0 new gifts**; the existing 150 checks are not added a
 
 > “The assessment allowed AI coding assistance, and I used it. I provided the assessment, SOWs, API docs, and relevant code/tests as context; I reviewed the generated changes and verified them with regression tests, a clean replay, and reconciliation. During repeat-run review, I caught that revised checks could reach matching/AI before correction detection; I moved correction detection earlier and verified the repeat behavior.”
 
+## Additional interview Q&A and cross-questions
+
+These are practice answers based on the pasted question list. Keep answers concise, then expand only when the interviewer asks a follow-up.
+
+### Project overview
+
+**Q: What was the main objective of the project?**  
+**A:** “The objective was to make financial posting accurate and rerunnable, and to reduce manual check entry. I stabilized the existing Virtuous-to-LedgerOne GL workflow and built the new MailPoint-to-Virtuous caging workflow.”
+
+**Cross-question — What technologies did you use?**  
+**A:** “Python for the integration, Pytest for automated tests, and SQLite-backed local mocks for the assessment environment. The project includes API clients and integration code, but this was not deployed to production Azure.”
+
+**Q: What was your individual contribution?**  
+**A:** “I reviewed the assessment, SOWs, handoff, code, and tests; implemented the GL fixes and caging workflow; added focused tests; and verified the outcome with a clean replay, reconciliation, and matching evaluation. I also used an AI coding assistant and reviewed its suggestions rather than accepting them blindly.”
+
+**Cross-question — Was this a live production project?**  
+**A:** “No. It was a take-home assessment using fictional data and local mock APIs. The original GL integration was described as live in the scenario, but my changes were verified in the local assessment environment; I did not deploy them to Azure or real customer systems.”
+
+### GL and accounting
+
+**Q: What is a General Ledger?**  
+**A:** “The General Ledger is the central accounting record where an organization records financial transactions.”
+
+**Cross-question — What is a journal entry, and what does balanced mean?**  
+**A:** “A journal entry records the debit and credit sides of a transaction. It is balanced when total debits equal total credits. For a `$1,700` deposit, for example, the debit total and credit total must both be `$1,700`.”
+
+**Q: What were the five GL bugs?**  
+**A:** “Gift retrieval could be incomplete during API errors; reruns could duplicate journal entries; unmapped project amounts could be lost; UTC dates could put a payout in the wrong accounting day; and a run could be marked successful as soon as work was queued. The focused test commands and their sample outputs are in the GL test section above.”
+
+**Q: What do pagination and HTTP 429 mean?**  
+**A:** “Pagination retrieves a large result set in smaller pages. HTTP 429 means ‘Too Many Requests.’ The client uses bounded retries and honors `Retry-After` where available.”
+
+**Cross-question — What happens if all retries fail?**  
+**A:** “The integration raises an explicit error and does not treat an incomplete retrieval as a successful posting run. Retries are bounded so a failing API cannot cause an endless loop.”
+
+**Q: What are idempotency, an external ID, and HTTP 409 in this fix?**  
+**A:** “Idempotency means repeating the same operation does not create another effect. A stable external ID identifies a deposit across runs. If LedgerOne returns 409 Conflict, the integration checks the existing entry’s external ID and lines; it accepts only a matching entry and raises on a mismatch.”
+
+**Q: Why use suspense account `4999`? Did you permanently map the project?**  
+**A:** “The assessment configuration identifies `4999` as suspense. It preserves the unmapped amount in a balanced entry and records an exception for Finance. It is temporary, not a permanent accounting decision; Finance must approve the treatment and provide the permanent project code.”
+
+**Q: Why convert timestamps to `America/New_York`? What is DST?**  
+**A:** “The customer’s accounting business day is Eastern Time, so using the UTC calendar date directly can move a payout into the wrong day or month. `ZoneInfo` applies the correct timezone offset, including Daylight Saving Time changes. A timezone-naive timestamp is treated as UTC before conversion.”
+
+**Q: Why are `Queued` and `Succeeded` different? What is a poison message?**  
+**A:** “`Queued` means work was accepted for processing; `Succeeded` means processing completed successfully. A worker processes queued messages. A poison message is one that repeatedly fails and is separated for investigation. Finalization checks worker counts, poison messages, and unresolved exceptions before assigning the final status.”
+
+### Caging and AI
+
+**Q: What is the caging integration, and what is its workflow?**  
+**A:** “MailPoint supplies mailed-check and deposit information; Virtuous stores donor and gift records. The integration fetches deposits and checks, loads CRM contacts, suggests a match and confidence tier, then stages each unique check in an import batch. Staff review and commit the gifts.”
+
+**Q: What is deterministic matching? Why not use AI for every check?**  
+**A:** “Deterministic matching uses explicit rules, such as scanline ID, payer name, household members, and address. Clear cases do not need an AI call. AI is reserved for ambiguous cases, which reduces unnecessary calls and keeps straightforward decisions explainable.”
+
+**Cross-question — What happens when reply-card and payer information conflict?**  
+**A:** “The system does not automatically make a High-confidence match. It keeps the result in Review, may retain a cautious suggestion if supported, and gives staff a reason to check.”
+
+**Q: How do you validate AI suggestions? Can AI create a donor or commit a gift?**  
+**A:** “The model can choose only from supplied candidate IDs or return null. The response schema, ID type and candidate membership, confidence tier, and reason are validated. Invalid/provider-failure results use the deterministic fallback. AI cannot create a contact or commit a gift; staff retain those decisions.”
+
+**Cross-question — Can AI promote a deterministic Review to High?**  
+**A:** “No. If deterministic evidence is only strong enough for Review, the AI response cannot promote it to High.”
+
+**Q: How are duplicate checks and revised amounts handled?**  
+**A:** “A stable MailPoint item ID and a lookup of already staged gifts prevent a repeated check from being added again. If a revised deposit changes an existing check’s amount, the integration records a correction exception rather than staging a second gift. The `$10` to `$15` change for `MP-1111-0012` was flagged as a `$5` correction.”
+
+**Q: What did the caging results show?**  
+**A:** “The source had 181 item records but 150 unique checks. The clean run staged 150 unique checks with zero duplicates, across five batches. The confidence distribution was 110 High, 34 Review, and 6 New. The matching report and the meaning of its sample output are documented above.”
+
+**Cross-question — What is the difference between accuracy and precision here?**  
+**A:** “Accuracy measures correct predictions across the labeled sample. Precision measures how many predictions in a particular category were correct. High precision was 43/43 on the labeled High predictions; it does not mean all 150 staged gifts had labels.”
+
+**Cross-question — Did every AI request succeed?**  
+**A:** “No. The live-assisted run recorded 37 attempts, 5 validated provider responses, and 32 deterministic fallbacks. I do not claim the other attempts succeeded or assume a specific cause for them. The clean offline replay used validated cache entries and fallbacks.”
+
+### Python, APIs, architecture, and testing
+
+**Q: What is an API? What is a REST API?**  
+**A:** “An API is an interface that lets software systems communicate. A REST API commonly exposes resources over HTTP; this project uses methods such as GET to retrieve data and POST to create records.”
+
+**Q: Why Python and SQLite?**  
+**A:** “Python is a practical fit for API integration, data transformation, timezone handling, and automated tests. SQLite is a lightweight local database; here it supports the assessment’s mock environment without requiring a separate database server.”
+
+**Cross-question — Why did you not call the real APIs?**  
+**A:** “The assessment was designed to run locally against mock APIs and synthetic data. Real production credentials, real customer systems, and an Azure deployment were not part of the delivered verification.”
+
+**Q: Why use Pytest, unit tests, regression tests, and mocks?**  
+**A:** “Pytest runs the automated checks. Unit tests isolate behavior such as retry handling or donor matching; regression tests help ensure fixes do not break existing behavior. Mocks simulate external APIs so tests are repeatable and do not write to real systems.”
+
+**Q: How is the integration architecture organized? Why separate timer and worker?**  
+**A:** “API clients handle communication with external systems. The GL timer starts a scheduled run and queues deposit work; a worker turns each message into a journal entry. Storage tracks local state, run history, and exceptions. Separating scheduling from processing makes their responsibilities clearer. Locally, the runner simulates this flow; it is not an Azure deployment.”
+
+**Q: What was the biggest challenge, and what would you improve next?**  
+**A:** “The main challenge was preserving financial correctness across retries, reruns, missing mappings, and timezone boundaries, while also keeping donor matching cautious. With more time, I would add production concurrency controls, destination-enforced idempotency, provider/quota monitoring, confidence-threshold tuning, and real-environment integration testing.”
+
+**Q: How did you verify AI-assisted code?**  
+**A:** “I reviewed the changes, ran focused and full test suites, replayed GL from an empty ledger, reconciled every deposit, and evaluated caging against the supplied labels. During review, I also caught a revised-check flow that could reach matching before correction detection and verified the fix with repeat-run tests.”
+
+### Rapid review
+
+| Term | Short answer |
+|---|---|
+| CRM | Customer Relationship Management system |
+| HTTP 429 | Too Many Requests |
+| HTTP 409 | Conflict |
+| Pagination | Fetching records in smaller pages |
+| Bounded retry | Retry a limited number of times, then fail visibly |
+| Idempotency | Repeating an operation does not create duplicate effects |
+| Worker | Background component that processes queued work |
+| Suspense account | Temporary account for unresolved accounting mappings |
+| UTC / DST | Coordinated Universal Time / Daylight Saving Time |
+| Deterministic matching | Matching using explicit rules and evidence |
+| Fallback | Safe alternative used when the primary method fails |
+| Precision | Correct predictions within a specific predicted category |
+
 ## 8. Interview demo commands
 
 Run these from the `harbor_light` directory of a disposable extracted copy in PowerShell:
